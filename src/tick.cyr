@@ -7,7 +7,6 @@
 # (Adapted from cyrius-bb/src/tick.cyr.)
 
 enum TickConst {
-    SYS_NANOSLEEP = 35;
     FRAME_NS = 16666667;
 }
 
@@ -16,6 +15,6 @@ fn frame_sleep(): i64 {
     var ts[16];
     store64(&ts, 0);
     store64(&ts + 8, FRAME_NS);
-    syscall(SYS_NANOSLEEP, &ts, 0);
+    sys_nanosleep(&ts, 0);
     return 0;
 }

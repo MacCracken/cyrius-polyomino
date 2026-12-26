@@ -2,6 +2,95 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.6.3] - 2026-12-24
+
+**Cyrius 6.7.24, and no system call by raw number.** On x86_64 Linux a scripted
+game plays, draws and sounds as it did in 0.6.2. The repairs are in the agnos
+build, the aarch64 build's warning, and CI.
+
+### Fixed
+
+- **The agnos build ran everything twice.** The program ended in the literal
+  call 60, which is `exit` on Linux and `winsize` on agnos, so it went on past
+  its last line and ran again: the headless smoke printed its result twice. It
+  now ends in `SYS_EXIT`, as do the tests, the fuzz target and the benches.
+- **The agnos build no longer pretends to play.** Started without arguments it
+  exited 0 at the first frame without a word, because the literal call 0 that
+  reads a key on Linux is `exit` there. This game draws and reads keys only
+  through Linux's `/dev/fb0` and terminal ioctls. agnos has neither; it has
+  framebuffer and keyboard calls of its own, which the game does not use. So
+  this build cannot play there: it now says so, prints the usage and exits 2.
+  Both were seen, and checked after the repair, by running the agnos build on
+  Linux under mirshi, not on agnos itself.
+- **No literal syscall numbers are left.** Keys, terminal modes, the
+  framebuffer probe, the frame timer, the seed's clock and the sound card's
+  software parameters go through the stdlib's `sys_*` calls. The aarch64 build
+  loses its one warning, a local `SYS_NANOSLEEP` that overrode the stdlib's.
+  This closes INFO-3 of the 2026-11-08 audit.
+- **CI never ran the fuzz target.** The workflow said `cyrius audit` runs it; it
+  does not. It has its own step now.
+- **CI and release download the installer before they run it.** With
+  `curl … | sh`, a failed download is an empty script that succeeds, and the job
+  stopped later at `cyrius: not found`.
+
+### Changed
+
+- **Cyrius pin `6.7.18` → `6.7.24`.** `lib/` and `cyrius.lock` regenerated from
+  an empty `lib/`: 28 → 32 files (`alloc_scope`, `mmap`, `bench`, `vani-core`).
+- **vani `1.2.10` → `1.3.2`, now a `[deps.vani]` git dependency** on its `core`
+  profile, pinned in `cyrius.lock` by commit and hash. The copy in `vendor/` is
+  gone. It was there because a git dependency once pulled in vani's whole tree
+  and made the binary four times as large; today both ways give a binary of the
+  same size, on 6.7.18 as on 6.7.24. What the game asks of the sound card changes
+  only after a failure: a refused configure is followed by one status query,
+  before the fallback that lets the kernel pick the ring. A card opened as
+  descriptor 0 is now closed on exit too.
+- **CI builds for aarch64 and agnos** and fails on a compiler warning there. It
+  also fails on a literal syscall number in `src/`, `tests/` or `benches/`.
+- **Earmarked M5 deps** (still commented out): `sankoch` `2.8.9` → `2.10.2`,
+  `sigil` `3.13.15` → `3.14.9`, the versions 6.7.24 bundles.
+- **Smaller**: the plain build, which a release ships, 183,496 → **158,504 B**;
+  with `CYRIUS_DCE=1` 81,096 → **62,368 B**; aarch64 269,424 → 199,464 B; agnos
+  196,232 → 170,984 B. The toolchain does this. vani 1.3.2 takes some of it
+  back: with 1.2.10 in its place the plain, DCE and agnos builds of this release
+  are 4,096 B smaller each, and the aarch64 build is the same size.
+- **Faster**: best of eight alternating runs of 0.6.2 and 0.6.3 on a heavily
+  loaded machine, `piece_word` 32 → 22 ns, `board_collides` 73 → 53 ns,
+  `board_clear_lines` 284 → 267 ns, `render_world` 665 → 509 µs/frame. No quiet
+  run was taken, so these do not compare with earlier entries.
+- **Docs**: `CLAUDE.md` and `CONTRIBUTING.md` said `var buf[N]` is always N
+  bytes; at the top level of a file it is N × 8 (INFO-6 of the audit).
+  `SECURITY.md` described argument handling from before 0.6.2 and did not list
+  the 2026-11-08 audit. `CONTRIBUTING.md` named Cyrius 6.0.1 as the current pin.
+  The roadmap's music item no longer waits for a decoder where the file is Opus.
+
+### Added
+
+- **29 assertions for code no test ran before**: raw mode entered, read and
+  left on a pseudo-terminal, and refused when stdin is no terminal; the length
+  of a frame, against 1/60 s; and the scaled, centred blit, into a regular file.
+
+### Verified
+
+- `cyrius test tests/cyrius-polyomino.tcyr`: **369 / 369** (340 before), also on
+  aarch64 under qemu. Of 41 faults put into the terminal, timer and blit code on
+  purpose, 38 make a test fail. Two of the others drop a check whose work the
+  next lines do as well. The third ignores a terminal that answers the mode
+  query and then refuses the change, a case no test sets up.
+- **The two new CI checks fail on the 0.6.2 sources**: the cross build on the
+  aarch64 warning, the syscall check on twelve lines.
+- **The same game**: a scripted game on a pseudo-terminal, with a regular file
+  as the framebuffer and a stand-in for the sound card, gives the same 195
+  frames, the same sound samples and the same terminal modes on exit in 0.6.2
+  and 0.6.3.
+- **Determinism**: the headless smoke over five seed / frame pairs is
+  byte-identical to 0.6.2, in plain and DCE builds.
+- `cyrius fuzz`: clean. `cyrius audit`: exit 0. `cyrius fmt --check` and
+  `cyrius lint`: clean. `cyrius vet`: 16 deps, 0 untrusted, 0 missing. Builds
+  for x86_64, `--aarch64` and `--agnos` with no warnings.
+- **Not exercised**: a real framebuffer picture, the sound card, and agnos
+  itself. The by-ear check is still pending a console session.
+
 ## [0.6.2] - 2026-11-08
 
 **Code audit and repair sweep.** The whole codebase read against the project's
@@ -469,7 +558,7 @@ best-effort and silent without a sound card (CI / no `/dev/snd`), the way
   into the link — DCE can't prune vendored modules, so it bloated the binary
   ~4× (488 KB → 136 KB once vendored). `vani-core` is self-contained (raw
   ALSA over syscalls), so the stdlib list stays the lean ten. Provenance +
-  refresh steps in [`vendor/README.md`](vendor/README.md).
+  refresh steps in `vendor/README.md`.
 
 ## [0.4.0] - 2026-06-14
 

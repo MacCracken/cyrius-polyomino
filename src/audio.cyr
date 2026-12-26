@@ -12,11 +12,9 @@
 #      stays 0 and `audio_play` is a silent no-op — the game runs unchanged.
 #      A mute toggle short-circuits playback too.
 #
-# Requires (include order): vendor/vani-core.cyr, synth.cyr — then this.
-# vani's `audio_*` API and ALSA constants come from vendor/vani-core.cyr (the
-# vendored `core` profile), which src/main.cyr and tests/cyrius-polyomino.tcyr
-# include explicitly just before synth.cyr — there is no [deps.vani] module
-# (see vendor/README.md for why).
+# Requires (include order): synth.cyr — then this. vani's `audio_*` API and
+# ALSA constants come from [deps.vani] in cyrius.cyml (the `core` profile),
+# which every build includes ahead of the project's own files.
 #
 # Original synthesis only (ADR 0002) — era-spirit blips, no sampled audio and
 # no canonical theme tune. Optional user music (M4 stretch) is not loaded yet.
@@ -143,7 +141,7 @@ fn audio_set_sw_silence(dev, period_frames, buffer_frames): i64 {
     store64(&swp + SWP_STOP_THRESHOLD, buffer_frames);
     store64(&swp + SWP_SILENCE_THRESHOLD, buffer_frames);
     store64(&swp + SWP_SILENCE_SIZE, buffer_frames);
-    return syscall(SYS_IOCTL, audio_fd(dev), SNDRV_PCM_IOCTL_SW_PARAMS, &swp);
+    return sys_ioctl(audio_fd(dev), SNDRV_PCM_IOCTL_SW_PARAMS, &swp);
     #endif
 }
 

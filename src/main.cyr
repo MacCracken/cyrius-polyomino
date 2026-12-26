@@ -20,7 +20,6 @@ include "src/world.cyr"
 include "src/framebuf.cyr"
 include "src/render.cyr"
 include "src/hud.cyr"
-include "vendor/vani-core.cyr"
 include "src/synth.cyr"
 include "src/audio.cyr"
 include "src/input.cyr"
@@ -247,15 +246,23 @@ fn main(): i64 {
         if (argc() >= 3) { seed = atoi(argv(2)); }
         return run_headless(atoi(argv(1)), seed);
     }
-    # Interactive: vary the seed per run so games differ. clock_gettime rather
-    # than time, which has no aarch64 number (there 201 is listen, so every
-    # game would deal the same pieces).
+    #ifdef CYRIUS_TARGET_AGNOS
+    # The screen and keyboard code of this game is written for Linux: /dev/fb0
+    # and terminal ioctls. agnos draws and reads keys through calls of its own
+    # (sys_blit, sys_kbscan), which nothing here uses, and sys_read on its
+    # keyboard waits for a whole line, so the loop would only hang.
+    var m = "cyrius-polyomino: play needs a Linux console; only the headless smoke runs on agnos\n";
+    file_write(2, m, strlen(m));
+    return usage();
+    #else
+    # Interactive: vary the seed per run so games differ.
     var ts[16];
     store64(&ts, 0);
-    syscall(228, 0, &ts);
+    sys_clock_gettime(0, &ts);
     var s = DEFAULT_SEED + (load64(&ts) * 1000003);
     return run_interactive(s);
+    #endif
 }
 
 var r = main();
-syscall(60, r);
+syscall(SYS_EXIT, r);

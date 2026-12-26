@@ -22,8 +22,8 @@ writes. It is a single-player game with a deliberately small attack surface:
 - **The sandbox is not ours to manage.** Per the AGNOS security model,
   **kavach owns the sandbox, not the application.** cyrius-polyomino does not
   roll its own security boundary; report sandbox-escape concerns against kavach.
-- **Upstream-stack vulnerabilities** (the Cyrius stdlib, and the earmarked
-  vani / sankoch / sigil deps) belong in their respective repositories. If such
+- **Upstream-stack vulnerabilities** (the Cyrius stdlib, vani, and the earmarked
+  sankoch / sigil deps) belong in their respective repositories. If such
   a bug affects cyrius-polyomino users specifically, flag it here and we will
   harden the call site, document the workaround, or both.
 
@@ -32,8 +32,9 @@ writes. It is a single-player game with a deliberately small attack surface:
 The only places external data enters the game:
 
 1. **Command-line arguments** — `<frames> [seed]` for the headless smoke;
-   parsed with `atoi`, used as a loop bound and an RNG seed. A negative/garbage
-   `frames` is a no-op; the `seed` accepts any value. (Audited 2026-05-26.)
+   used as a loop bound and an RNG seed. Each is checked to be a plain decimal
+   integer of at most 18 digits before `atoi` reads it (`seed` may be negative);
+   anything else prints the usage and exits 2. (Audited 2026-11-08.)
 2. **Keyboard input** — non-blocking raw-tty reads into a bounded 32-byte
    buffer, iterated against the syscall return; no over-read.
 3. **High-score save file** — `~/.cyrius-polyomino/scores.cyb` (planned for M5):
@@ -41,12 +42,12 @@ The only places external data enters the game:
    mismatch means a corrupted or hand-edited save — the game **refuses to load
    it and does not crash**. Tamper detection is a correctness requirement, not
    best-effort.
-4. **Optional user-supplied music** — `~/.cyrius-polyomino/music/` (planned for
-   M4): validated before decode; silent-by-default if absent. No path traversal
-   — paths from the data dir are validated, no `../` escape.
+4. **Optional user-supplied music** — `~/.cyrius-polyomino/music/` (deferred
+   from M4, not built): validated before decode; silent-by-default if absent. No
+   path traversal — paths from the data dir are validated, no `../` escape.
 
-Every `var buf[N]` is bounded (N is **bytes**); no `sys_system()` with
-unsanitized input.
+Every `var buf[N]` is bounded (in a function N is **bytes**); no `sys_system()`
+with unsanitized input.
 
 ## Supported Versions
 
@@ -84,6 +85,7 @@ Findings are filed as `docs/audit/YYYY-MM-DD-audit.md`.
 
 | Date       | Release | Findings                          | Report |
 |------------|---------|-----------------------------------|--------|
+| 2026-11-08 | 0.6.2   | 3 MED + 9 LOW (all fixed); 0 CRIT/HIGH | [audit](docs/audit/2026-11-08-audit.md) |
 | 2026-05-26 | 0.2.0   | 2 LOW (both fixed); 0 CRIT/HIGH/MED | [audit](docs/audit/2026-05-26-audit.md) |
 
 ## Disclosure

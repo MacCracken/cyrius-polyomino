@@ -41,7 +41,7 @@ First-party crates this game leans on:
 
 | Crate | Purpose | Status |
 |-------|---------|--------|
-| [vani](https://github.com/MacCracken/vani)       | Audio device I/O (sound effects)  | in use — `core` profile vendored at `vendor/vani-core.cyr` (M4) |
+| [vani](https://github.com/MacCracken/vani)       | Audio device I/O (sound effects)  | in use — the `core` profile, `[deps.vani]` in `cyrius.cyml` (M4) |
 | [sankoch](https://github.com/MacCracken/sankoch) | High-score file compression       | earmarked (M5) |
 | [sigil](https://github.com/MacCracken/sigil)     | High-score integrity hash         | earmarked (M5) |
 
@@ -54,7 +54,7 @@ No C. No FFI. Cyrius stdlib end to end.
 ## Build
 
 ```sh
-cyrius deps                                          # resolve stdlib deps
+cyrius deps                                          # resolve stdlib + vani (the first run clones vani with git)
 cyrius build src/main.cyr build/cyrius-polyomino     # compile
 cyrius test                                          # run [build].test + tests/*.tcyr
 ```

@@ -28,7 +28,7 @@ and input self-rolled on bare stdlib ([ADR 0003](../adr/0003-self-rolled-primiti
 - [ ] All milestones M1–M6 complete (M1–M4 done; M5 save + M6 polish remain)
 - [ ] Public-facing behavior frozen — board geometry, scoring table, and rotation system documented and tested (documented + tested; freeze is a v1.0 act)
 - [x] Deterministic headless simulation: a fixed input + seed sequence produces a byte-identical board state and score (the speedrun/replay invariant)
-- [x] Test coverage adequate for the surface area (≥100 assertions; every module's logic exercised headless) — 253 assertions
+- [x] Test coverage adequate for the surface area (≥100 assertions; every module's logic exercised headless) — 369 assertions
 - [ ] Benchmarks captured (board step, line-clear scan, collision) — `bench-history.csv` seeded; promote to `docs/benchmarks.md`
 - [ ] Interactive console playthrough verified on a real Linux `/dev/fb0` console + sound card (top-out, level-up, line-clear feel, SFX timing)
 - [x] CHANGELOG complete from v0.1.0 onward
@@ -60,7 +60,12 @@ detail in [`CHANGELOG.md`](../../CHANGELOG.md); live surface in [`state.md`](sta
   lock/detect/clear steps in `world.cyr` (today it locks-then-clears in one
   step, so M2's flash strobes the whole well border).
 - **Optional user `.ogg` music** slot (`~/.cyrius-polyomino/music/`, silent by
-  default) — deferred from M4; needs an Ogg decoder.
+  default) — deferred from M4. No longer waiting on a decoder for Opus files:
+  [shravan](https://github.com/MacCracken/shravan) 2.12.6 lists Opus in Ogg
+  among its decoders (and MP3 and FLAC), but no Vorbis audio, so older `.ogg`
+  files stay out. Left to do here: a decision to take that dependency (its own
+  ADR), validation of the files, and mixing music with the cues, which queue
+  today.
 
 ### M5 — High-score persistence (v0.7.0)
 
@@ -114,8 +119,8 @@ Kept here so future contributors don't quietly grow v1.0:
 | Milestone | Deps | Status |
 |-----------|------|--------|
 | M1–M3 | bare Cyrius stdlib (self-rolled core) | ✅ done |
-| M4 | `vani` (audio device I/O) | ✅ done — vendored as `vendor/vani-core.cyr` (0.9.5 `core`) |
-| M5 | `sankoch` (compression), `sigil` (integrity hash) | ✅ available |
+| M4 | `vani` (audio device I/O) | ✅ done — `[deps.vani]`, the `core` profile, 1.3.2 |
+| M5 | `sankoch` (compression), `sigil` (integrity hash) | ✅ available — the pinned stdlib bundles 2.10.2 and 3.14.9 |
 
 No part of the critical path is blocked on a pending Rust→Cyrius port — the
 self-rolled decision ([ADR 0003](../adr/0003-self-rolled-primitives.md)) keeps

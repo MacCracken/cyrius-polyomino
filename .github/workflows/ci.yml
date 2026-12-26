@@ -30,14 +30,18 @@ jobs:
           # resolves the pinned stdlib snapshot from.
           CYRIUS_VERSION="$(grep '^cyrius = ' cyrius.cyml | head -1 | sed 's/cyrius = "\(.*\)"/\1/')"
           echo "Installing Cyrius $CYRIUS_VERSION"
-          curl -sSf "https://raw.githubusercontent.com/MacCracken/cyrius/$CYRIUS_VERSION/scripts/install.sh" | \
-            CYRIUS_VERSION="$CYRIUS_VERSION" sh
+          # Download, then run. In `curl … | sh` a failed download is an empty
+          # script, which succeeds, and the next step finds no `cyrius`.
+          curl -sSf --retry 5 --retry-all-errors -o "$RUNNER_TEMP/install.sh" \
+            "https://raw.githubusercontent.com/MacCracken/cyrius/$CYRIUS_VERSION/scripts/install.sh"
+          CYRIUS_VERSION="$CYRIUS_VERSION" sh "$RUNNER_TEMP/install.sh"
           echo "$HOME/.cyrius/bin" >> "$GITHUB_PATH"
 
       - name: Resolve dependencies
-        # Materialises ./lib/ from the version-matched stdlib snapshot. ./lib/
-        # is gitignored (never committed — a vendored copy goes stale vs the
-        # pinned compiler's stdlib). --verify holds it to cyrius.lock.
+        # Materialises ./lib/ from the version-matched stdlib snapshot, plus
+        # vani's core profile from its tag. ./lib/ is gitignored (never
+        # committed — a vendored copy goes stale vs the pinned compiler's
+        # stdlib). --verify holds it to cyrius.lock.
         run: |
           cyrius deps
           cyrius deps --verify
@@ -70,9 +74,28 @@ jobs:
           tail -1 /tmp/test_output | grep ', 0 failed'
 
       - name: Audit sweep
-        # fmt, lint, docs (every public fn has a comment), tests, the fuzz
-        # sweep and benches. Non-zero on any finding.
+        # fmt, lint, docs (every public fn has a comment), tests and benches.
+        # Non-zero on any finding.
         run: cyrius audit </dev/null
+
+      - name: Fuzz
+        # Random play against the world's invariants, and random bytes through
+        # the input decoder. `cyrius audit` does not run it.
+        run: cyrius fuzz
+
+      - name: Cross-build
+        # aarch64 and agnos are not released, but they have to keep building
+        # clean: a syscall number that is wrong there is only a warning.
+        run: |
+          fail=0
+          for t in aarch64 agnos; do
+            out=$(cyrius build "--$t" src/main.cyr "build/cyrius-polyomino-$t" 2>&1) || fail=1
+            echo "$out"
+            if echo "$out" | grep -q 'warning:'; then
+              echo "cross-build: warnings for $t"; fail=1
+            fi
+          done
+          [ $fail -eq 0 ] || exit 1
 
   docs:
     name: Documentation
@@ -136,6 +159,17 @@ jobs:
             exit 1
           fi
           echo "OK: no raw execve in src/"
+
+      - name: No literal syscall numbers
+        # The numbers differ per target: x86_64's exit is winsize on agnos, its
+        # time is listen on aarch64. Call the stdlib's sys_* wrappers, or name
+        # the SYS_* constant.
+        run: |
+          if grep -rnE 'syscall\([[:space:]]*(0x)?[0-9]' src/ tests/ benches/; then
+            echo "::error::literal syscall number — use a sys_* wrapper or a SYS_* name"
+            exit 1
+          fi
+          echo "OK: no literal syscall numbers"
 
       - name: No oversized stack buffers (>= 64KB)
         # var name[N] is N BYTES; a stack buffer >= 64KB risks a guard-page

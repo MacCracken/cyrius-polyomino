@@ -64,9 +64,9 @@ cyrius test                          # run [build].test + tests/*.tcyr
 - Research before implementation — Cyrius language references live in the [vidya](https://github.com/MacCracken/vidya) and [cyrius](https://github.com/MacCracken/cyrius) repos; check those + the sibling games (cyrius-doom, cyrius-bb) for existing patterns before inventing
 - **Determinism is load-bearing** — the integer grid core must be bit-reproducible from a seed + input stream (the replay / speedrun invariant). No floating-point in the simulation, no wall-clock in the sim step
 - **Feel is playtest territory** — gravity curves, DAS, and lock-delay timing need to feel right to a human; unit tests prove determinism and boundaries, playtest proves it's fun
-- Build with `cyrius build`, not raw `cat file | cc5` — the manifest auto-resolves deps and prepends includes
+- Build with `cyrius build`, not raw `cat file | cycc` — the manifest auto-resolves deps and prepends includes
 - Source files only need project includes — stdlib / external deps auto-resolve from `cyrius.cyml`
-- Every buffer declaration is a contract: `var buf[N]` = N **bytes**, not N entries
+- Every buffer declaration is a contract: in a function, `var buf[N]` = N **bytes**, not N entries
 - `&&` / `||` short-circuit; mixed expressions require explicit parens
 
 ## Rules (Hard Constraints)
@@ -76,21 +76,22 @@ cyrius test                          # run [build].test + tests/*.tcyr
 - **Never use `gh` CLI** — use `curl` to the GitHub API if needed
 - **Not branded as the trademarked title** — generic genre language only (polyomino / tetromino / falling-block). Mechanics from documented public sources, never reverse-engineered ([ADR 0001](docs/adr/0001-original-puzzle-from-observation.md))
 - **Original assets only** — no trademarked names, palettes, sprites, or the canonical theme tune ([ADR 0002](docs/adr/0002-original-assets-only.md))
-- **No FFI, no engine deps on the critical path** — self-rolled on bare stdlib; kiran / impetus / mabda deferred ([ADR 0003](docs/adr/0003-self-rolled-primitives.md)). vani / sankoch / sigil are the only earmarked external deps (audio + save, M4–M5)
+- **No FFI, no engine deps on the critical path** — self-rolled on bare stdlib; kiran / impetus / mabda deferred ([ADR 0003](docs/adr/0003-self-rolled-primitives.md)). vani / sankoch / sigil are the only external deps (vani for audio, in use; the others for M5's save)
 - Do not skip tests before claiming changes work
 - Do not use `sys_system()` with unsanitized input — command injection
 - Do not trust external data (file / network / args) without validation — save files are validated + sigil-hash-checked before load
-- Do not commit or hand-edit `lib/` — it is the resolved stdlib snapshot, **gitignored** and materialised by `cyrius deps` from the version-pinned toolchain (`cyrius.cyml [package].cyrius`). A committed copy goes stale vs the pinned compiler's own stdlib (the `cwd ./lib/ shadows version-pinned …` build note). Run `cyrius deps` to (re)materialise it; CI does this every run.
+- Do not commit or hand-edit `lib/` — it is the resolved stdlib snapshot plus vani's `core` profile, **gitignored** and materialised by `cyrius deps` from the version-pinned toolchain (`cyrius.cyml [package].cyrius`). A committed copy goes stale vs the pinned compiler's own stdlib (the `cwd ./lib/ shadows version-pinned …` build note). Run `cyrius deps` to (re)materialise it; CI does this every run.
 - Do not hardcode toolchain versions in CI YAML — `cyrius = "X.Y.Z"` in `cyrius.cyml` is the source of truth
 - Do not inline volatile state in this file — `docs/development/state.md` is the home
 
 ## Cyrius Conventions
 
-- `var buf[N]` is N **bytes**, not N elements
+- `var buf[N]` in a function is N **bytes**, not N elements; at the top level of a file it is N × 8 bytes (since Cyrius 6.4.10)
 - `&&` / `||` short-circuit; mixed expressions require explicit parens
 - No closures — named functions
 - No negative literals — `(0 - N)`, not `-N`
-- Test exit pattern: `syscall(60, assert_summary())`
+- Test exit pattern: `syscall(SYS_EXIT, assert_summary())`
+- No literal syscall numbers — they differ per target (60 is `exit` on x86_64 Linux and `winsize` on agnos). Use the stdlib's `sys_*` wrappers or a `SYS_*` name; CI fails on a number
 - Deps are prepended as includes in declaration order (single-pass compiler) — `string`/`alloc` before anything using `strlen`/`alloc`/`memcpy`
 
 ## Documentation

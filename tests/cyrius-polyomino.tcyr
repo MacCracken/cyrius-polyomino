@@ -1,4 +1,5 @@
-# cyrius-polyomino test suite — deterministic, headless (no tty / framebuffer).
+# cyrius-polyomino test suite — deterministic, headless. It opens no real
+# framebuffer or sound card; the terminal it drives is a pseudo-terminal.
 # stdlib auto-included via cyrius.cyml [deps]; project modules below.
 
 include "src/piece.cyr"
@@ -11,11 +12,11 @@ include "src/world.cyr"
 include "src/framebuf.cyr"
 include "src/render.cyr"
 include "src/hud.cyr"
-include "vendor/vani-core.cyr"
 include "src/synth.cyr"
 include "src/audio.cyr"
 include "src/input.cyr"
 include "src/das.cyr"
+include "src/tick.cyr"
 include "src/present.cyr"
 
 # --- helpers -----------------------------------------------------------
@@ -840,7 +841,204 @@ fn test_input() {
     return 0;
 }
 
+# Terminal requests and flags this test needs and the game does not.
+enum TestTty {
+    T_TIOCGPTN = 0x80045430;      # which /dev/pts/N belongs to a /dev/ptmx
+    T_TIOCSPTLCK = 0x40045431;    # unlock it
+    T_OPEN_RDWR_NOCTTY = 258;     # O_RDWR | O_NOCTTY
+    T_COOKED = 11;                # c_lflag ISIG | ICANON | ECHO
+    T_IN_CHANGES = 0x532;         # c_iflag BRKINT | INPCK | ISTRIP | ICRNL | IXON
+    T_IXANY = 0x800;              # a c_iflag bit that raw mode has no business with
+    T_TERMIOS_BYTES = 36;         # the kernel's struct termios
+}
+
+# Open a pseudo-terminal: its controlling end goes to `master`, and the
+# terminal end is returned. -1 if this host has none.
+fn t_pty_open(master): i64 {
+    var m = file_open("/dev/ptmx", T_OPEN_RDWR_NOCTTY, 0);
+    if (m < 0) { return 0 - 1; }
+    store64(master, m);
+    var arg[8];
+    store64(&arg, 0);
+    sys_ioctl(m, T_TIOCSPTLCK, &arg);
+    sys_ioctl(m, T_TIOCGPTN, &arg);
+    var path[40];
+    memcpy(&path, "/dev/pts/", 9);
+    var n = fmt_int_buf(load32(&arg), &path + 9);
+    store8(&path + 9 + n, 0);
+    var s = file_open(&path, T_OPEN_RDWR_NOCTTY, 0);
+    if (s < 0) { file_close(m); }
+    return s;
+}
+
+# Type `n` bytes at the terminal behind `master`, then poll once they arrive.
+fn t_type(master, bytes, n): i64 {
+    file_write(master, bytes, n);
+    fd_wait_ready(0, 0, 2000);
+    return input_poll();
+}
+
+# Reading keys typed at the terminal behind `master`, which is in raw mode.
+fn t_raw_reads(master): i64 {
+    assert_eq(input_poll(), 0, "with no key waiting a poll returns at once");
+    assert_eq(t_type(master, "a", 1), ACT_LEFT, "a key arrives without Enter");
+    var keys[8];
+    store8(&keys, 27);
+    store8(&keys + 1, 91);
+    store8(&keys + 2, 67);
+    store8(&keys + 3, 32);
+    store8(&keys + 4, 99);
+    assert_eq(t_type(master, &keys, 5), ACT_RIGHT | ACT_HARD | ACT_HOLD, "right arrow, space and c in one read");
+    store8(&keys, 3);
+    assert_eq(t_type(master, &keys, 1), ACT_QUIT, "Ctrl-C is a key, not a signal");
+    return 0;
+}
+
+# Raw mode on a real terminal device: entering it, reading keys, leaving it.
+fn test_input_terminal() {
+    test_group("input on a terminal");
+    var stdin_was = sys_dup(0);
+
+    # stdin that is no terminal: no raw mode, and reading it is no action
+    var none = file_open("/dev/null", 0, 0);
+    sys_dup2(none, 0);
+    if (none != 0) { file_close(none); }
+    assert_eq(input_init(), 0 - 1, "no terminal: input_init says so");
+    assert_eq(input_is_raw(), 0, "no terminal: not raw");
+    assert_eq(input_poll(), 0, "no terminal: end of input is no action");
+
+    var master = 0;
+    var tty = t_pty_open(&master);
+    if (tty < 0) {
+        assert_skip("raw mode: this host has no pseudo-terminals");
+    } else {
+        sys_dup2(tty, 0);
+        var before[64];
+        var now[64];
+        sys_ioctl(tty, TCGETS, &before);
+        assert_eq(load32(&before + 12) & T_COOKED, T_COOKED, "a new terminal is cooked");
+        # A new terminal has VTIME 0 and only some of the input flags already.
+        # Set them all, so that clearing each one shows.
+        store32(&before, T_IN_CHANGES | T_IXANY);
+        store8(&before + 22, 7);
+        store8(&before + 23, 1);
+        sys_ioctl(tty, TCSETS, &before);
+        sys_ioctl(tty, TCGETS, &before);
+        assert_eq(load32(&before), T_IN_CHANGES | T_IXANY, "the terminal changes and stops input bytes");
+        assert_eq(load8(&before + 22), 7, "the terminal has a read timeout");
+
+        assert_eq(input_init(), 0, "a terminal enters raw mode");
+        assert_eq(input_is_raw(), 1, "raw mode is recorded");
+        sys_ioctl(tty, TCGETS, &now);
+        assert_eq(load32(&now + 12), load32(&before + 12) - T_COOKED, "no line buffering, echo or signal keys");
+        assert_eq(load32(&now), T_IXANY, "input bytes arrive unchanged, and no other flag moves");
+        assert_eq(load8(&now + 22), 0, "VTIME is 0");
+        assert_eq(load8(&now + 23), 0, "VMIN is 0");
+
+        # With either of these wrong a read could wait for ever. The assertions
+        # above have failed by then, and the suite must get to say so.
+        if (((load32(&now + 12) & T_COOKED) == 0) && (load8(&now + 23) == 0)) { t_raw_reads(master); }
+
+        input_shutdown();
+        assert_eq(input_is_raw(), 0, "leaving raw mode is recorded");
+        sys_ioctl(tty, TCGETS, &now);
+        assert_eq(memeq(&now, &before, T_TERMIOS_BYTES), 1, "the old modes are back");
+        file_close(tty);
+        file_close(master);
+    }
+
+    if (stdin_was >= 0) {
+        sys_dup2(stdin_was, 0);
+        file_close(stdin_was);
+    } else {
+        file_close(0);
+    }
+    return 0;
+}
+
+# The frame timer sleeps for 1/60 s: 16,666,667 ns, worked out by hand and not
+# taken from FRAME_NS. A busy machine can wake a sleeper late, so the upper
+# bound holds for the shortest of up to twenty frames, not for each.
+fn test_tick() {
+    test_group("tick");
+    assert_eq(FRAME_NS, 16666667, "a frame is 1/60 s to the nanosecond");
+    var shortest = 0;
+    var t0 = 0;
+    var took = 0;
+    var i = 0;
+    while (i < 20) {
+        t0 = sys_clock_monotonic_ns();
+        frame_sleep();
+        took = sys_clock_monotonic_ns() - t0;
+        if ((i == 0) || (took < shortest)) { shortest = took; }
+        i = i + 1;
+        if (shortest < 25000000) { i = 20; }
+    }
+    assert_eq(shortest >= 16666667, 1, "a frame lasts at least 1/60 s");
+    assert_eq(shortest < 25000000, 1, "a frame lasts less than 1/40 s");
+    return 0;
+}
+
 # --- present + PPM dump ------------------------------------------------
+
+# What byte `off` of the test picture must hold: the 3 x 2 surface below,
+# doubled, with its corner 5 pixels right and 3 rows down on 64-byte rows.
+# Pixel (x, y) is red 10 + x, green 20 + y, blue 30 + x + y.
+fn t_blit_byte(off): i64 {
+    var col = (off % 64) / 4 - 5;
+    var row = off / 64 - 3;
+    if ((col < 0) || (col >= 6) || (row < 0) || (row >= 4)) { return 0; }
+    var ch = off % 4;
+    if (ch == 0) { return 30 + col / 2 + row / 2; }
+    if (ch == 1) { return 20 + row / 2; }
+    if (ch == 2) { return 10 + col / 2; }
+    return 0;
+}
+
+# The scaled, centred blit, into a regular file in place of the device.
+fn test_present_blit() {
+    test_group("present blit");
+    var f = fb_new(3, 2);
+    var i = 0;
+    while (i < 6) {
+        fb_set(f, i % 3, i / 3, 10 + i % 3, 20 + i / 3, 30 + i % 3 + i / 3);
+        i = i + 1;
+    }
+    var path = "/tmp/cyrius-polyomino-test.fb";
+    present_fd = file_open(path, 578, 0x1A4);    # O_RDWR | O_CREAT | O_TRUNC
+    present_scale = 2;
+    present_stride = 64;
+    present_ox = 5;
+    present_oy = 3;
+    present_row = alloc(3 * 2 * 4);
+    fb_present_blit(f);
+
+    var got[512];
+    memset(&got, 255, 512);
+    sys_lseek(present_fd, 0, 0);
+    # the last row is row 6: 6 x 64, then 5 + 6 pixels of 4 bytes
+    assert_eq(file_read(present_fd, &got, 512), 428, "the picture ends where its last row does");
+    var wrong = 0;
+    i = 0;
+    while (i < 428) {
+        if (load8(&got + i) != t_blit_byte(i)) { wrong = wrong + 1; }
+        i = i + 1;
+    }
+    assert_eq(wrong, 0, "every pixel lands at its own row and column, blue first");
+    assert_eq(load8(&got + (3 * 64) + 20), 30, "top-left pixel: blue");
+    assert_eq(load8(&got + (3 * 64) + 22), 10, "top-left pixel: red");
+    assert_eq(load8(&got + (6 * 64) + 40), 33, "bottom-right pixel: blue");
+
+    # a second frame draws over the first rather than after it
+    fb_present_blit(f);
+    assert_eq(sys_lseek(present_fd, 0, 2), 428, "a second frame lands on the first");
+    fb_present_close();
+    assert_eq(present_fd, 0 - 1, "closing forgets the device");
+    present_row = 0;    # as on a host where no device was ever opened
+    assert_eq(fb_present_blit(f), 0, "a blit with no device is a no-op");
+    sys_unlink(path);
+    return 0;
+}
 
 # Present geometry, and the PPM dump's file handling.
 fn test_present() {
@@ -1179,9 +1377,12 @@ fn main() {
     test_synth();
     test_audio();
     test_input();
+    test_input_terminal();
+    test_tick();
     test_present();
+    test_present_blit();
     return assert_summary();
 }
 
 var exit_code = main();
-syscall(60, exit_code);
+syscall(SYS_EXIT, exit_code);

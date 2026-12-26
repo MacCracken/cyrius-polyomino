@@ -1,6 +1,7 @@
 /build/
-# Resolved stdlib snapshot — materialised by `cyrius deps` from the
-# version-pinned toolchain (cyrius.cyml [package].cyrius). Never committed:
+# Resolved dependencies — materialised by `cyrius deps`: the stdlib snapshot of
+# the version-pinned toolchain (cyrius.cyml [package].cyrius), plus vani's `core`
+# profile from the tag in [deps.vani]. Never committed:
 # a vendored copy goes stale vs the pinned compiler's own stdlib (the
 # "cwd ./lib/ shadows version-pinned …" build note). CI runs `cyrius deps`.
 /lib/

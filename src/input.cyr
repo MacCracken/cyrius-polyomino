@@ -6,8 +6,8 @@
 # decoders (unit-tested), the second handling arrow-key escape sequences
 # (ESC [ A/B/C/D). Pattern mirrors cyrius-bb / cyrius-doom src/input.cyr.
 #
-# The raw-tty I/O is not unit-tested (CI has no controlling terminal) —
-# only the pure decoders are. Requires `memcpy` from stdlib.
+# The raw-tty I/O is tested on a pseudo-terminal in place of the console.
+# Requires `memcpy` from stdlib.
 #
 # Controls: a / left-arrow = move left, d / right = move right,
 # s / down = soft drop, w / up = rotate CW, z = rotate CCW,
@@ -57,7 +57,7 @@ fn poly_key_action(ch): i64 {
 # Returns -1 without changing modes if stdin is not a terminal (TCGETS
 # fails) — the caller still runs; input_poll just reads whatever is there.
 fn input_init(): i64 {
-    if (syscall(16, 0, TCGETS, &orig_termios) < 0) { return 0 - 1; }
+    if (sys_ioctl(0, TCGETS, &orig_termios) < 0) { return 0 - 1; }
     var raw[64];
     memcpy(&raw, &orig_termios, 60);
     # c_lflag &= ~(ICANON|ECHO|ISIG) = ~(2|8|1) = ~11
@@ -74,7 +74,7 @@ fn input_init(): i64 {
     # blocking (VMIN=1), so the loop only advances on a keypress.
     store8(&raw + 23, 0); # c_cc[VMIN]
     store8(&raw + 22, 0); # c_cc[VTIME]
-    if (syscall(16, 0, TCSETS, &raw) < 0) { return 0 - 1; }
+    if (sys_ioctl(0, TCSETS, &raw) < 0) { return 0 - 1; }
     raw_active = 1;
     return 0;
 }
@@ -85,7 +85,7 @@ fn input_is_raw(): i64 { return raw_active; }
 # Restore the terminal modes input_init saved. No-op if raw mode is not active.
 fn input_shutdown(): i64 {
     if (raw_active == 1) {
-        syscall(16, 0, TCSETS, &orig_termios);
+        sys_ioctl(0, TCSETS, &orig_termios);
         raw_active = 0;
     }
     return 0;
@@ -133,7 +133,7 @@ fn input_decode(buf, n): i64 {
 # Non-blocking: returns 0 immediately when nothing is waiting.
 fn input_poll(): i64 {
     var buf[INPUT_READ_BYTES];
-    var n = syscall(0, 0, &buf, INPUT_READ_BYTES);
+    var n = sys_read(0, &buf, INPUT_READ_BYTES);
     if (n <= 0) { return 0; }
     return input_decode(&buf, n);
 }

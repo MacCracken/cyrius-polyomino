@@ -21,7 +21,7 @@ branded product. Three ADRs govern every contribution and are non-negotiable:
   art, audio, and music is newly created or drawn from public-domain reference.
 - **Self-rolled on bare stdlib** ([ADR 0003](docs/adr/0003-self-rolled-primitives.md)) —
   no FFI, no engine/GPU/physics dep on the critical path. vani / sankoch / sigil
-  are the only earmarked external deps (audio + save, M4–M5).
+  are the only external deps (vani for audio, in use; the others for M5's save).
 
 A PR that introduces trademarked naming/art or pulls a heavy engine dep onto
 the critical path will be declined regardless of code quality.
@@ -29,8 +29,8 @@ the critical path will be declined regardless of code quality.
 ## Prerequisites
 
 - [Cyrius](https://github.com/MacCracken/cyrius) at the version pinned in
-  [`cyrius.cyml`](cyrius.cyml) `[package].cyrius` (currently `6.0.1`) — ships
-  the `cyrius` CLI and the stdlib this project depends on.
+  [`cyrius.cyml`](cyrius.cyml) `[package].cyrius` — ships the `cyrius` CLI and
+  the stdlib this project depends on.
 - No C toolchain, no FFI. The Cyrius stdlib carries everything — see
   [`README.md`](README.md).
 
@@ -89,11 +89,14 @@ a different board state needs an explicit justification.
 
 Follow the Cyrius conventions in [`CLAUDE.md`](CLAUDE.md):
 
-- `var buf[N]` is N **bytes**, not N elements
+- `var buf[N]` in a function is N **bytes**, not N elements (at the top level of
+  a file it is N × 8)
 - `&&` / `||` short-circuit; mixed conditions require parens
 - No closures — named functions
 - No negative literals — write `(0 - N)`, not `-N`
-- Test exit pattern: `syscall(60, assert_summary())`
+- Test exit pattern: `syscall(SYS_EXIT, assert_summary())`
+- No literal syscall numbers: they differ per target. Use the stdlib's `sys_*`
+  wrappers; CI fails on a number
 - Use `#` comments
 - `cyrius fmt` is the arbiter of formatting; CI fails on drift
 

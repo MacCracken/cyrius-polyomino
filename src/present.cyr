@@ -7,12 +7,12 @@
 # so it renders correctly on a normal console (e.g. 1920x1080) rather than
 # tiling a packed surface-sized block across the top band of the panel.
 #
-# Environment-specific and NOT unit-tested — there is no writable
-# framebuffer under a desktop (X/Wayland) session, so this is exercised
-# only during real play on a Linux text console. Degrades gracefully: if
-# /dev/fb0 will not open, cannot be probed, is not 32 bpp, or is smaller than
-# the surface, blits become no-ops rather than drawing garbage, and the game
-# still runs the simulation + input. Requires framebuf.cyr.
+# Opening and probing the device is not unit-tested: it takes a real Linux
+# text console. The scale arithmetic is, and so is the blit, into a regular
+# file in place of the device. Degrades gracefully: if /dev/fb0 will not open,
+# cannot be probed, is not 32 bpp, or is smaller than the surface, blits become
+# no-ops rather than drawing garbage, and the game still runs the simulation +
+# input. Requires framebuf.cyr.
 # (Adapted from cyrius-bb.)
 
 enum FbIoctl {
@@ -50,12 +50,12 @@ fn fb_present_open(f): i64 {
     var w = fb_w(f);
     var h = fb_h(f);
     var vinfo = alloc(256);
-    var vr = syscall(16, present_fd, FBIOGET_VSCREENINFO, vinfo);
+    var vr = sys_ioctl(present_fd, FBIOGET_VSCREENINFO, vinfo);
     var xres = load32(vinfo + 0);
     var yres = load32(vinfo + 4);
     var bpp = load32(vinfo + 24);    # fb_var_screeninfo.bits_per_pixel
     var finfo = alloc(256);
-    var fr = syscall(16, present_fd, FBIOGET_FSCREENINFO, finfo);
+    var fr = sys_ioctl(present_fd, FBIOGET_FSCREENINFO, finfo);
     var stride = load32(finfo + 48); # fb_fix_screeninfo.line_length
     if (stride <= 0) { stride = xres * 4; }
     var s = present_scale_for(xres, yres, w, h);

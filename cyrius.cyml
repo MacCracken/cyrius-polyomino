@@ -5,7 +5,7 @@ description = "An original falling-block puzzle in Cyrius — generic homage to 
 license = "GPL-3.0-only"
 repository = "https://github.com/MacCracken/cyrius-polyomino"
 language = "cyrius"
-cyrius = "6.7.18"
+cyrius = "6.7.24"
 
 [build]
 entry = "src/main.cyr"
@@ -18,29 +18,34 @@ output = "build/cyrius-polyomino"
 [deps]
 stdlib = ["string", "alloc", "fmt", "io", "fs", "str", "vec", "syscalls", "args", "assert"]
 
-# M4 audio uses vani's playback shim, vendored as a single self-contained file
-# at vendor/vani-core.cyr (included by src/main.cyr) rather than a [deps.vani]
-# git dependency. Reason: resolving vani as a git dep drags in its whole
-# manifest tree (patra ~160KB + yukti ~211KB + sakshi), which DCE does not
-# prune from vendored modules — it bloated the binary ~4x (488KB vs 136KB).
-# vani-core only needs syscalls / string / alloc, so the vendored copy builds
-# clean against the stdlib above. See vendor/README.md for provenance + how to
-# refresh it.
+# bench is the harness the .bcyr files include. Test scope only: vendored and
+# locked with the rest, never part of a game build.
+[test]
+stdlib = ["bench"]
+
+# M4 audio: vani's playback shim, the self-contained `core` profile. It needs
+# only syscalls / string / alloc, so nothing else of vani's comes with it. Keep
+# it the core bundle: the full dist/vani.cyr brings patra, yukti and sakshi. Do
+# not go below 1.2.6, whose open first failed fast on a card another app holds:
+# audio_init relies on that.
+[deps.vani]
+git = "https://github.com/MacCracken/vani.git"
+tag = "1.3.2"
+modules = ["dist/vani-core.cyr"]
 
 # Earmarked external deps — dormant until their milestone, kept commented so
 # the build stays warning-free (an unused dep just adds link warnings + weight).
 #
 # sankoch — high-score file compression (M5). sigil — high-score integrity hash (M5).
-# Tags are each repo's latest release, which are also what the pinned
-# toolchain's stdlib bundles (6.7.18: sankoch 2.8.9, sigil 3.13.15) — those
-# bundled copies are an alternative to the git deps; weigh the link weight of
-# each when M5 wires them.
+# Tags are the versions the pinned toolchain's stdlib bundles (6.7.24: sankoch
+# 2.10.2, sigil 3.14.9) — those bundled copies are an alternative to the git
+# deps; weigh the link weight of each when M5 wires them.
 # [deps.sankoch]
 # git = "https://github.com/MacCracken/sankoch.git"
-# tag = "2.8.9"
+# tag = "2.10.2"
 # modules = ["dist/sankoch.cyr"]
 #
 # [deps.sigil]
 # git = "https://github.com/MacCracken/sigil.git"
-# tag = "3.13.15"
+# tag = "3.14.9"
 # modules = ["dist/sigil.cyr"]
